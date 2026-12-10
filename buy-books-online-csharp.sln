@@ -1,0 +1,25 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.13.35913.81 d17.13
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BuyBooksOnline.Web", "BuyBooksOnline.Web\BuyBooksOnline.Web.csproj", "{B2821B1B-0FED-4439-8CC4-8CAB2A4FFE0A}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B2821B1B-0FED-4439-8CC4-8CAB2A4FFE0A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2821B1B-0FED-4439-8CC4-8CAB2A4FFE0A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2821B1B-0FED-4439-8CC4-8CAB2A4FFE0A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2821B1B-0FED-4439-8CC4-8CAB2A4FFE0A}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {629E1BD8-E642-44BA-9BC2-45007CBE83B1}
+	EndGlobalSection
+EndGlobal
