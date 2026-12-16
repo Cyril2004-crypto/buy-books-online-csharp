@@ -1,0 +1,56 @@
+﻿@using BuyBooksOnline.Web.Services
+@using BuyBooksOnline.Web.Models
+@page "/catalog"
+@inject ICatalogService CatalogService
+@inject SessionStateService SessionState
+
+<h3>Book Catalog</h3>
+
+@if (books is null)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Title</th>
+                <th>Price (Discounted)</th>
+                <th>Stock</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var book in books)
+            {
+                <tr>
+                    <td>@book.Title</td>
+                    <td>@book.Price.ToString("C")</td>
+                    <td>@(book.StockQuantity > 0 ? "In Stock" : "Out of Stock")</td>
+                    <td>
+                        <button @onclick="() => AddToCart(book)" disabled="@(book.StockQuantity == 0)">Add to Cart</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<Book>? books;
+
+    protected override async Task OnInitializedAsync()
+    {
+        books = (await CatalogService.GetBooksAsync()).Where(b => b.IsActive).ToList();
+    }
+
+    private void AddToCart(Book book)
+    {
+        var item = SessionState.Cart.FirstOrDefault(i => i.BookId == book.Id);
+        if (item is null)
+            SessionState.Cart.Add(new OrderItem { BookId = book.Id, Quantity = 1, UnitPrice = book.Price });
+        else
+            item.Quantity++;
+    }
+}

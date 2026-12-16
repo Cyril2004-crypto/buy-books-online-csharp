@@ -1,0 +1,93 @@
+﻿@using BuyBooksOnline.Web.Services
+@page "/login"
+@inject IFirebaseAuthService AuthService
+@inject SessionStateService SessionState
+
+@rendermode InteractiveServer
+
+<h3>Login / Sign Up</h3>
+
+@if (SessionState.Email is null)
+{
+    <EditForm Model="loginModel" OnValidSubmit="OnSubmit" FormName="@_formName">
+        <InputText @bind-Value="loginModel.Email" placeholder="Email" />
+        <InputText @bind-Value="loginModel.Password" type="password" placeholder="Password" />
+        <button type="submit">@(_isSignUp ? "Sign Up" : "Sign In")</button>
+        <button type="button" @onclick="ToggleMode">Switch to @(_isSignUp ? "Sign In" : "Sign Up")</button>
+    </EditForm>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="text-danger">@errorMessage</div>
+    }
+}
+else
+{
+    <div>
+        Signed in as <b>@SessionState.Email</b>
+        <button @onclick="SignOut">Sign Out</button>
+    </div>
+}
+
+@code {
+    private string _formName = string.Empty;
+    private LoginModel loginModel = new();
+    private string? errorMessage;
+    private bool _isSignUp = false;
+
+    protected override void OnInitialized()
+    {
+        // Generate a unique form name for this component instance
+        _formName = $"LoginForm_{Guid.NewGuid()}";
+    }
+
+    private async Task OnSubmit()
+    {
+        errorMessage = null;
+        if (_isSignUp)
+        {
+            var result = await AuthService.SignUpAsync(loginModel.Email, loginModel.Password);
+            if (result is not null)
+            {
+                SessionState.IdToken = result.IdToken;
+                SessionState.LocalId = result.LocalId;
+                SessionState.Email = result.Email;
+            }
+            else
+            {
+                errorMessage = "Sign up failed.";
+            }
+        }
+        else
+        {
+            var result = await AuthService.SignInAsync(loginModel.Email, loginModel.Password);
+            if (result is not null)
+            {
+                SessionState.IdToken = result.IdToken;
+                SessionState.LocalId = result.LocalId;
+                SessionState.Email = result.Email;
+            }
+            else
+            {
+                errorMessage = "Invalid credentials.";
+            }
+        }
+    }
+
+    private void ToggleMode() => _isSignUp = !_isSignUp;
+
+    private void SignOut()
+    {
+        SessionState.IdToken = null;
+        SessionState.LocalId = null;
+        SessionState.Email = null;
+        SessionState.ClearCart();
+    }
+
+    private sealed class LoginModel
+    {
+        public string Email { get; set; } = string.Empty;
+
+        public string Password { get; set; } = string.Empty;
+    }
+}

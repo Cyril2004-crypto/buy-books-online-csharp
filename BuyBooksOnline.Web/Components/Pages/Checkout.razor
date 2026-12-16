@@ -1,0 +1,224 @@
+﻿@using BuyBooksOnline.Web.Services
+@using BuyBooksOnline.Web.Patterns.Behavioral
+@using BuyBooksOnline.Web.Patterns.Creational
+@page "/checkout"
+@inject SessionStateService SessionState
+@inject IOrderBuilder OrderBuilder
+@inject IOrderService OrderService
+@inject NavigationManager Nav
+@inject IServiceProvider ServiceProvider
+@inject ICustomerService CustomerService
+
+<h3>Checkout</h3>
+
+@if (!string.IsNullOrEmpty(orderId))
+{
+    <div class="alert alert-success">
+        <h4>Order placed successfully</h4>
+        <p>Your order ID is: <strong>@orderId</strong></p>
+        <a class="btn btn-primary" href="/catalog">Continue shopping</a>
+    </div>
+}
+else if (SessionState.Cart.Count == 0)
+{
+    <p>Your cart is empty. <a href="/catalog">Browse books</a>.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Title</th>
+                <th>Qty</th>
+                <th>Unit Price</th>
+                <th>Subtotal</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in SessionState.Cart)
+            {
+                <tr>
+                    <td>@item.BookId</td>
+                    <td>@item.Quantity</td>
+                    <td>@item.UnitPrice.ToString("C")</td>
+                    <td>@FormatCurrency(item.Quantity * item.UnitPrice)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <p>Subtotal: <b>@FormatCurrency(Subtotal)</b></p>
+
+    <label>Shipping Option:</label>
+    <select @bind="selectedStrategyName">
+        @foreach (var option in shippingOptions)
+        {
+            <option value="@option.Name">@option.DisplayName</option>
+        }
+    </select>
+
+    <p>Shipping Fee: <b>@FormatCurrency(ShippingFee)</b></p>
+    <p>Total: <b>@FormatCurrency(Total)</b></p>
+
+    <EditForm Model="shippingModel" OnValidSubmit="PlaceOrder">
+        <InputText @bind-Value="shippingModel.Name" placeholder="Name" />
+        <InputText @bind-Value="shippingModel.Address1" placeholder="Address Line 1" />
+        <InputText @bind-Value="shippingModel.Address2" placeholder="Address Line 2" />
+        <InputText @bind-Value="shippingModel.City" placeholder="City" />
+        <InputText @bind-Value="shippingModel.Region" placeholder="Region" />
+        <InputText @bind-Value="shippingModel.PostalCode" placeholder="Postal Code" />
+
+        <InputText @bind-Value="shippingModel.CountryCode"
+                   placeholder="Country Code (for example, GB)"
+                   maxlength="2" />
+
+        <button type="submit">Place Order</button>
+    </EditForm>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="text-danger">@errorMessage</div>
+    }
+}
+
+@code {
+    private ShippingModel shippingModel = new();
+    private string? errorMessage;
+    private string? orderId;
+
+    private string selectedStrategyName = "Standard";
+
+    private List<(string Name, string DisplayName, IShippingStrategy Strategy)>
+        shippingOptions = new();
+
+    protected override void OnInitialized()
+    {
+        // Get all registered IShippingStrategy implementations
+        shippingOptions = new()
+        {
+            (
+                Name: "Standard",
+                DisplayName: "Standard",
+                Strategy: (IShippingStrategy)
+                    ServiceProvider.GetRequiredService<StandardShippingStrategy>()
+            ),
+            (
+                Name: "Express",
+                DisplayName: "Express",
+                Strategy: (IShippingStrategy)
+                    ServiceProvider.GetRequiredService<ExpressShippingStrategy>()
+            ),
+            (
+                Name: "Student",
+                DisplayName: "Student Discount",
+                Strategy: (IShippingStrategy)
+                    ServiceProvider.GetRequiredService<StudentDiscountStrategy>()
+            )
+        };
+    }
+
+    private decimal Subtotal =>
+        SessionState.Cart.Sum(item => item.Quantity * item.UnitPrice);
+
+    private decimal ShippingFee =>
+        shippingOptions
+            .First(option => option.Name == selectedStrategyName)
+            .Strategy
+            .CalculateShipping(Subtotal);
+
+    private decimal Total => Subtotal + ShippingFee;
+
+    private async Task PlaceOrder()
+    {
+        errorMessage = null;
+        orderId = null;
+
+        var idToken = SessionState.IdToken;
+        var localId = SessionState.LocalId;
+
+        if (string.IsNullOrWhiteSpace(idToken))
+        {
+            errorMessage = "You must be signed in to place an order.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(localId))
+        {
+            errorMessage =
+                "Your Firebase user ID is unavailable. Please sign in again.";
+            return;
+        }
+
+        var countryCode =
+            shippingModel.CountryCode.Trim().ToUpperInvariant();
+
+        if (countryCode.Length != 2)
+        {
+            errorMessage =
+                "Country Code must contain exactly two characters, such as GB.";
+            return;
+        }
+
+        var customerId = await CustomerService.GetCustomerIdAsync(
+            localId,
+            idToken);
+
+        if (customerId is null)
+        {
+            errorMessage =
+                "No Supabase customer profile is linked to this Firebase account.";
+            return;
+        }
+
+        var builder = OrderBuilder
+            .SetCustomerId(customerId.Value)
+            .SetShippingDetails(
+                shippingModel.Name,
+                shippingModel.Address1,
+                shippingModel.Address2,
+                shippingModel.City,
+                shippingModel.Region,
+                shippingModel.PostalCode,
+                countryCode);
+
+        foreach (var item in SessionState.Cart)
+        {
+            builder.AddItem(item.BookId, item.Quantity, item.UnitPrice);
+        }
+
+        var order = builder.Build();
+
+        try
+        {
+            var placedOrderId = await OrderService.PlaceOrderAsync(
+                order,
+                order.Items,
+                idToken);
+
+            orderId = placedOrderId.ToString();
+            SessionState.ClearCart();
+            shippingModel = new ShippingModel();
+            selectedStrategyName = "Standard";
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+    }
+
+    private static string FormatCurrency(decimal amount)
+    {
+        return amount.ToString("C");
+    }
+
+    public class ShippingModel
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Address1 { get; set; } = string.Empty;
+        public string? Address2 { get; set; }
+        public string City { get; set; } = string.Empty;
+        public string? Region { get; set; }
+        public string? PostalCode { get; set; }
+        public string CountryCode { get; set; } = string.Empty;
+    }
+}
