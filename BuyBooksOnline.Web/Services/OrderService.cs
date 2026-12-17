@@ -13,6 +13,7 @@ namespace BuyBooksOnline.Web.Services
     public interface IOrderService
     {
         Task<Guid> PlaceOrderAsync(Order order, IEnumerable<OrderItem> items, string userJwt);
+        Task<List<Order>> GetOrdersAsync(Guid customerId, string userJwt);
     }
 
     public class OrderService : IOrderService
@@ -78,6 +79,93 @@ namespace BuyBooksOnline.Web.Services
             return document.RootElement.ValueKind == JsonValueKind.String
                 ? Guid.Parse(document.RootElement.GetString()!)
                 : document.RootElement.GetProperty("id").GetGuid();
+        }
+
+        public async Task<List<Order>> GetOrdersAsync(
+            Guid customerId,
+            string userJwt)
+        {
+            var encodedCustomerId =
+                Uri.EscapeDataString(customerId.ToString());
+
+            var ordersUri =
+                $"{_baseUrl}/rest/v1/orders" +
+                $"?select=*&customer_id=eq.{encodedCustomerId}" +
+                "&order=placed_at.desc";
+
+            using var ordersRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                ordersUri,
+                userJwt);
+
+            using var ordersResponse =
+                await _httpClient.SendAsync(ordersRequest);
+
+            var ordersResponseBody =
+                await ordersResponse.Content.ReadAsStringAsync();
+
+            if (!ordersResponse.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException(
+                    $"Supabase orders lookup failed with status " +
+                    $"{(int)ordersResponse.StatusCode}: {ordersResponseBody}");
+            }
+
+            var orders =
+                JsonSerializer.Deserialize<List<Order>>(
+                    ordersResponseBody,
+                    new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    }) ?? new List<Order>();
+
+            foreach (var order in orders)
+            {
+                var orderItemsUri =
+                    $"{_baseUrl}/rest/v1/order_items" +
+                    $"?select=*&order_id=eq.{order.Id}";
+
+                using var itemsRequest = CreateAuthenticatedRequest(
+                    HttpMethod.Get,
+                    orderItemsUri,
+                    userJwt);
+
+                using var itemsResponse =
+                    await _httpClient.SendAsync(itemsRequest);
+
+                var itemsResponseBody =
+                    await itemsResponse.Content.ReadAsStringAsync();
+
+                if (!itemsResponse.IsSuccessStatusCode)
+                {
+                    throw new HttpRequestException(
+                        $"Supabase order items lookup failed with status " +
+                        $"{(int)itemsResponse.StatusCode}: {itemsResponseBody}");
+                }
+
+                order.Items =
+                    JsonSerializer.Deserialize<List<OrderItem>>(
+                        itemsResponseBody,
+                        new JsonSerializerOptions
+                        {
+                            PropertyNameCaseInsensitive = true
+                        }) ?? new List<OrderItem>();
+            }
+
+            return orders;
+        }
+
+        private HttpRequestMessage CreateAuthenticatedRequest(
+            HttpMethod method,
+            string requestUri,
+            string userJwt)
+        {
+            var request = new HttpRequestMessage(method, requestUri);
+            request.Headers.Add("apikey", _apiKey);
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", userJwt);
+
+            return request;
         }
     }
 }
