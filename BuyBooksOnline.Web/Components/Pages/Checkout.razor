@@ -72,13 +72,17 @@ else
                    placeholder="Country Code (for example, GB)"
                    maxlength="2" />
 
-        <button type="submit">Place Order</button>
+        <button type="submit" disabled="@isSubmitting">
+            @(isSubmitting ? "Placing order..." : "Place Order")
+        </button>
     </EditForm>
 
     @if (!string.IsNullOrEmpty(errorMessage))
     {
         <div class="text-danger">@errorMessage</div>
     }
+
+    <p>Firebase ID: @SessionState.LocalId</p>
 }
 
 @code {
@@ -128,68 +132,76 @@ else
 
     private decimal Total => Subtotal + ShippingFee;
 
+    private bool isSubmitting;
+
     private async Task PlaceOrder()
     {
+        if (isSubmitting)
+        {
+            return;
+        }
+
+        isSubmitting = true;
         errorMessage = null;
         orderId = null;
 
-        var idToken = SessionState.IdToken;
-        var localId = SessionState.LocalId;
-
-        if (string.IsNullOrWhiteSpace(idToken))
-        {
-            errorMessage = "You must be signed in to place an order.";
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(localId))
-        {
-            errorMessage =
-                "Your Firebase user ID is unavailable. Please sign in again.";
-            return;
-        }
-
-        var countryCode =
-            shippingModel.CountryCode.Trim().ToUpperInvariant();
-
-        if (countryCode.Length != 2)
-        {
-            errorMessage =
-                "Country Code must contain exactly two characters, such as GB.";
-            return;
-        }
-
-        var customerId = await CustomerService.GetCustomerIdAsync(
-            localId,
-            idToken);
-
-        if (customerId is null)
-        {
-            errorMessage =
-                "No Supabase customer profile is linked to this Firebase account.";
-            return;
-        }
-
-        var builder = OrderBuilder
-            .SetCustomerId(customerId.Value)
-            .SetShippingDetails(
-                shippingModel.Name,
-                shippingModel.Address1,
-                shippingModel.Address2,
-                shippingModel.City,
-                shippingModel.Region,
-                shippingModel.PostalCode,
-                countryCode);
-
-        foreach (var item in SessionState.Cart)
-        {
-            builder.AddItem(item.BookId, item.Quantity, item.UnitPrice);
-        }
-
-        var order = builder.Build();
-
         try
         {
+            var idToken = SessionState.IdToken;
+            var localId = SessionState.LocalId;
+
+            if (string.IsNullOrWhiteSpace(idToken))
+            {
+                errorMessage = "You must be signed in to place an order.";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(localId))
+            {
+                errorMessage =
+                    "Your Firebase user ID is unavailable. Please sign in again.";
+                return;
+            }
+
+            var countryCode =
+                shippingModel.CountryCode.Trim().ToUpperInvariant();
+
+            if (countryCode.Length != 2)
+            {
+                errorMessage =
+                    "Country Code must contain exactly two characters, such as GB.";
+                return;
+            }
+
+            var customerId = await CustomerService.GetCustomerIdAsync(
+                localId,
+                idToken);
+
+            if (customerId is null)
+            {
+                errorMessage =
+                    "No Supabase customer profile is linked to this Firebase account.";
+                return;
+            }
+
+            var builder = OrderBuilder
+                .SetCustomerId(customerId.Value)
+                .SetShippingDetails(
+                    shippingModel.Name,
+                    shippingModel.Address1,
+                    shippingModel.Address2,
+                    shippingModel.City,
+                    shippingModel.Region,
+                    shippingModel.PostalCode,
+                    countryCode);
+
+            foreach (var item in SessionState.Cart)
+            {
+                builder.AddItem(item.BookId, item.Quantity, item.UnitPrice);
+            }
+
+            var order = builder.Build();
+
             var placedOrderId = await OrderService.PlaceOrderAsync(
                 order,
                 order.Items,
@@ -203,6 +215,10 @@ else
         catch (Exception exception)
         {
             errorMessage = exception.Message;
+        }
+        finally
+        {
+            isSubmitting = false;
         }
     }
 
