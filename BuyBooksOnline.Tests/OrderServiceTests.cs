@@ -63,5 +63,87 @@ namespace BuyBooksOnline.Tests
             // Assert
             Assert.Equal(expectedOrderId, result);
         }
+
+        [Fact]
+        public async Task GetOrderStatusHistoryAsync_LoadsHistoryAndStatusNames()
+        {
+            var orderId = Guid.NewGuid();
+
+            var handler = new Mock<HttpMessageHandler>();
+
+            handler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.IsAny<HttpRequestMessage>(),
+                    ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
+                {
+                    var requestPath =
+                        request.RequestUri?.AbsolutePath ?? string.Empty;
+
+                    if (requestPath.EndsWith(
+                        "/rest/v1/order_status_history",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(
+                                $$"""
+                                [
+                                  {
+                                    "id": 1,
+                                    "order_id": "{{orderId}}",
+                                    "status_id": 1,
+                                    "changed_by_user_id": null,
+                                    "changed_at": "2026-01-01T10:00:00Z",
+                                    "note": "Order placed"
+                                  }
+                                ]
+                                """)
+                        };
+                    }
+
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            """
+                            [
+                              {
+                                "id": 1,
+                                "name": "pending",
+                                "description":
+                                    "Order received and awaiting confirmation"
+                              }
+                            ]
+                            """)
+                    };
+                });
+
+            var httpClient = new HttpClient(handler.Object);
+
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    { "Supabase:Url", "https://test.supabase.co" },
+                    { "Supabase:ApiKey", "testkey" }
+                })
+                .Build();
+
+            var service = new OrderService(httpClient, config);
+
+            var result = await service.GetOrderStatusHistoryAsync(
+                orderId,
+                "jwt-token");
+
+            var historyEntry = Assert.Single(result);
+
+            Assert.Equal(orderId, historyEntry.OrderId);
+            Assert.Equal((short)1, historyEntry.StatusId);
+            Assert.Equal("pending", historyEntry.StatusName);
+            Assert.Equal(
+                "Order received and awaiting confirmation",
+                historyEntry.StatusDescription);
+            Assert.Equal("Order placed", historyEntry.Note);
+        }
     }
 }
