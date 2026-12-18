@@ -1,0 +1,240 @@
+﻿@using System.Globalization
+@using BuyBooksOnline.Web.Data
+@using BuyBooksOnline.Web.Models
+@using BuyBooksOnline.Web.Services
+@page "/orders/{OrderId:guid}"
+@inject SessionStateService SessionState
+@inject ICustomerService CustomerService
+@inject IOrderService OrderService
+@inject IBookRepository BookRepository
+
+<h3>Order Details</h3>
+
+@if (isLoading)
+{
+    <p>Loading order...</p>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger">@errorMessage</div>
+}
+else if (order is null)
+{
+    <div class="alert alert-warning">
+        The requested order could not be found.
+    </div>
+
+    <a href="/orders">Back to order history</a>
+}
+else
+{
+    <div class="card">
+        <div class="card-body">
+            <h4>Order @order.Id</h4>
+
+            <p>
+                <strong>Placed:</strong>
+                @order.PlacedAt.ToLocalTime().ToString("g")
+                <br />
+                <strong>Currency:</strong> @order.CurrencyCode
+                <br />
+                <strong>Country:</strong> @order.ShippingCountryCode
+            </p>
+
+            <h5>Shipping details</h5>
+
+            <address>
+                @order.ShippingName<br />
+                @order.ShippingAddressLine1<br />
+
+                @if (!string.IsNullOrWhiteSpace(
+                    order.ShippingAddressLine2))
+                {
+                    @order.ShippingAddressLine2<br />
+                }
+
+                @order.ShippingCity<br />
+
+                @if (!string.IsNullOrWhiteSpace(
+                    order.ShippingRegion))
+                {
+                    @order.ShippingRegion<br />
+                }
+
+                @if (!string.IsNullOrWhiteSpace(
+                    order.ShippingPostalCode))
+                {
+                    @order.ShippingPostalCode<br />
+                }
+
+                @order.ShippingCountryCode
+            </address>
+
+            <h5>Items</h5>
+
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Book</th>
+                        <th>Quantity</th>
+                        <th>Unit Price</th>
+                        <th>Subtotal</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in order.Items)
+                    {
+                        <tr>
+                            <td>@GetBookTitle(item.BookId)</td>
+                            <td>@item.Quantity</td>
+                            <td>
+                                @FormatCurrency(
+                                    item.UnitPrice,
+                                    order.CurrencyCode)
+                            </td>
+                            <td>
+                                @FormatCurrency(
+                                    item.UnitPrice * item.Quantity,
+                                    order.CurrencyCode)
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <p>
+                <strong>
+                    Items total:
+                    @FormatCurrency(
+                        ItemsTotal,
+                        order.CurrencyCode)
+                </strong>
+            </p>
+
+            <p>
+                <strong>
+                    Shipping fee:
+                    @FormatCurrency(
+                        order.ShippingFee,
+                        order.CurrencyCode)
+                </strong>
+            </p>
+
+            <p>
+                <strong>
+                    Tax:
+                    @FormatCurrency(
+                        order.TaxAmount,
+                        order.CurrencyCode)
+                </strong>
+            </p>
+
+            <p class="fs-5">
+                <strong>
+                    Total:
+                    @FormatCurrency(
+                        ItemsTotal +
+                        order.ShippingFee +
+                        order.TaxAmount,
+                        order.CurrencyCode)
+                </strong>
+            </p>
+        </div>
+    </div>
+
+    <a class="btn btn-secondary mt-3" href="/orders">
+        Back to order history
+    </a>
+}
+
+@code {
+    [Parameter]
+    public Guid OrderId { get; set; }
+
+    private Order? order;
+    private Dictionary<Guid, string> bookTitles = new();
+    private string? errorMessage;
+    private bool isLoading = true;
+
+    private decimal ItemsTotal =>
+        order?.Items.Sum(item =>
+            item.UnitPrice * item.Quantity) ?? 0m;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var idToken = SessionState.IdToken;
+            var localId = SessionState.LocalId;
+
+            if (string.IsNullOrWhiteSpace(idToken))
+            {
+                errorMessage =
+                    "You must be signed in to view this order.";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(localId))
+            {
+                errorMessage =
+                    "Your Firebase user ID is unavailable.";
+                return;
+            }
+
+            var customerId =
+                await CustomerService.GetCustomerIdAsync(
+                    localId,
+                    idToken);
+
+            if (customerId is null)
+            {
+                errorMessage =
+                    "No customer profile is linked to this account.";
+                return;
+            }
+
+            var orders = await OrderService.GetOrdersAsync(
+                customerId.Value,
+                idToken);
+
+            order = orders.FirstOrDefault(
+                currentOrder => currentOrder.Id == OrderId);
+
+            var books = await BookRepository.GetAllAsync();
+
+            bookTitles = books.ToDictionary(
+                book => book.Id,
+                book => book.Title);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private string GetBookTitle(Guid bookId)
+    {
+        return bookTitles.TryGetValue(bookId, out var title)
+            ? title
+            : bookId.ToString();
+    }
+
+    private static string FormatCurrency(
+        decimal amount,
+        string currencyCode)
+    {
+        var culture = currencyCode.ToUpperInvariant() switch
+        {
+            "GBP" => CultureInfo.GetCultureInfo("en-GB"),
+            "USD" => CultureInfo.GetCultureInfo("en-US"),
+            "EUR" => CultureInfo.GetCultureInfo("de-DE"),
+            _ => CultureInfo.InvariantCulture
+        };
+
+        return amount.ToString("C", culture);
+    }
+}

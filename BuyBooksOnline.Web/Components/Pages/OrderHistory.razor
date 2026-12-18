@@ -1,6 +1,7 @@
 ﻿@using BuyBooksOnline.Web.Data
 @using BuyBooksOnline.Web.Models
 @using BuyBooksOnline.Web.Services
+@using System.Globalization
 @page "/orders"
 
 @inject SessionStateService SessionState
@@ -30,7 +31,9 @@ else
         <section class="card mb-3">
             <div class="card-body">
                 <h5 class="card-title">
-                    Order @order.Id
+                    <a href="@($"/orders/{order.Id}")">
+                        Order @order.Id
+                    </a>
                 </h5>
 
                 <p class="card-text">
@@ -59,10 +62,13 @@ else
                             <tr>
                                 <td>@GetBookTitle(item.BookId)</td>
                                 <td>@item.Quantity</td>
-                                <td>@FormatCurrency(item.UnitPrice)</td>
+                                <td>
+                                    @FormatCurrency(item.UnitPrice, order.CurrencyCode)
+                                </td>
                                 <td>
                                     @FormatCurrency(
-                                        item.UnitPrice * item.Quantity)
+                                        item.UnitPrice * item.Quantity,
+                                        order.CurrencyCode)
                                 </td>
                             </tr>
                         }
@@ -73,7 +79,8 @@ else
                     Total:
                     @FormatCurrency(
                         order.Items.Sum(item =>
-                            item.UnitPrice * item.Quantity))
+                            item.UnitPrice * item.Quantity),
+                        order.CurrencyCode)
                 </strong>
             </div>
         </section>
@@ -153,8 +160,18 @@ else
             : bookId.ToString();
     }
 
-    private static string FormatCurrency(decimal amount)
+    private static string FormatCurrency(
+        decimal amount,
+        string currencyCode)
     {
-        return amount.ToString("C");
+        var culture = currencyCode.ToUpperInvariant() switch
+        {
+            "GBP" => CultureInfo.GetCultureInfo("en-GB"),
+            "USD" => CultureInfo.GetCultureInfo("en-US"),
+            "EUR" => CultureInfo.GetCultureInfo("de-DE"),
+            _ => CultureInfo.InvariantCulture
+        };
+
+        return amount.ToString("C", culture);
     }
 }
