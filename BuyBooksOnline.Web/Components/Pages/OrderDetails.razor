@@ -142,6 +142,47 @@ else
         </div>
     </div>
 
+    @if (statusHistory.Count > 0)
+    {
+        <h5 class="mt-4">Order status</h5>
+
+        <div class="list-group mb-3">
+            @foreach (var status in statusHistory)
+            {
+                <div class="list-group-item">
+                    <div class="d-flex justify-content-between">
+                        <strong>
+                            @FormatStatusName(status.StatusName)
+                        </strong>
+
+                        <small class="text-muted">
+                            @status.ChangedAt
+                                .ToLocalTime()
+                                .ToString("g")
+                        </small>
+                    </div>
+
+                    <div>
+                        @status.StatusDescription
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(status.Note))
+                    {
+                        <small class="text-muted">
+                            Note: @status.Note
+                        </small>
+                    }
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <p class="text-muted">
+            No status history is available for this order.
+        </p>
+    }
+
     <a class="btn btn-secondary mt-3" href="/orders">
         Back to order history
     </a>
@@ -159,6 +200,8 @@ else
     private decimal ItemsTotal =>
         order?.Items.Sum(item =>
             item.UnitPrice * item.Quantity) ?? 0m;
+
+    private List<OrderStatusHistory> statusHistory = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -200,11 +243,10 @@ else
             order = orders.FirstOrDefault(
                 currentOrder => currentOrder.Id == OrderId);
 
-            var books = await BookRepository.GetAllAsync();
-
-            bookTitles = books.ToDictionary(
-                book => book.Id,
-                book => book.Title);
+            statusHistory =
+                await OrderService.GetOrderStatusHistoryAsync(
+                    OrderId,
+                    idToken);
         }
         catch (Exception exception)
         {
@@ -236,5 +278,16 @@ else
         };
 
         return amount.ToString("C", culture);
+    }
+
+    private static string FormatStatusName(string statusName)
+    {
+        if (string.IsNullOrWhiteSpace(statusName))
+        {
+            return "Unknown";
+        }
+
+        return char.ToUpperInvariant(statusName[0]) +
+            statusName[1..];
     }
 }

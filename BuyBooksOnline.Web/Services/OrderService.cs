@@ -14,6 +14,7 @@ namespace BuyBooksOnline.Web.Services
     {
         Task<Guid> PlaceOrderAsync(Order order, IEnumerable<OrderItem> items, string userJwt);
         Task<List<Order>> GetOrdersAsync(Guid customerId, string userJwt);
+        Task<List<OrderStatusHistory>> GetOrderStatusHistoryAsync(Guid orderId, string userJwt);
     }
 
     public class OrderService : IOrderService
@@ -155,6 +156,93 @@ namespace BuyBooksOnline.Web.Services
             return orders;
         }
 
+        public async Task<List<OrderStatusHistory>> GetOrderStatusHistoryAsync(
+            Guid orderId,
+            string userJwt)
+        {
+            var historyUri =
+                $"{_baseUrl}/rest/v1/order_status_history" +
+                $"?select=*&order_id=eq.{orderId}" +
+                "&order=changed_at.asc";
+
+            using var historyRequest =
+                new HttpRequestMessage(HttpMethod.Get, historyUri);
+
+            historyRequest.Headers.Add("apikey", _apiKey);
+            historyRequest.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", userJwt);
+
+            using var historyResponse =
+                await _httpClient.SendAsync(historyRequest);
+
+            var historyBody =
+                await historyResponse.Content.ReadAsStringAsync();
+
+            if (!historyResponse.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException(
+                    $"Supabase status history lookup failed with status " +
+                    $"{(int)historyResponse.StatusCode}: {historyBody}");
+            }
+
+            var history =
+                JsonSerializer.Deserialize<List<OrderStatusHistory>>(
+                    historyBody,
+                    new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    }) ?? new List<OrderStatusHistory>();
+
+            var statusesUri =
+                $"{_baseUrl}/rest/v1/order_statuses" +
+                "?select=id,name,description";
+
+            using var statusesRequest =
+                new HttpRequestMessage(HttpMethod.Get, statusesUri);
+
+            statusesRequest.Headers.Add("apikey", _apiKey);
+            statusesRequest.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", userJwt);
+
+            using var statusesResponse =
+                await _httpClient.SendAsync(statusesRequest);
+
+            var statusesBody =
+                await statusesResponse.Content.ReadAsStringAsync();
+
+            if (!statusesResponse.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException(
+                    $"Supabase status lookup failed with status " +
+                    $"{(int)statusesResponse.StatusCode}: {statusesBody}");
+            }
+
+            var statuses =
+                JsonSerializer.Deserialize<List<StatusRecord>>(
+                    statusesBody,
+                    new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    }) ?? new List<StatusRecord>();
+
+            var statusLookup = statuses.ToDictionary(
+                status => status.Id,
+                status => status);
+
+            foreach (var historyEntry in history)
+            {
+                if (statusLookup.TryGetValue(
+                    historyEntry.StatusId,
+                    out var status))
+                {
+                    historyEntry.StatusName = status.Name;
+                    historyEntry.StatusDescription = status.Description;
+                }
+            }
+
+            return history;
+        }
+
         private HttpRequestMessage CreateAuthenticatedRequest(
             HttpMethod method,
             string requestUri,
@@ -166,6 +254,13 @@ namespace BuyBooksOnline.Web.Services
                 new AuthenticationHeaderValue("Bearer", userJwt);
 
             return request;
+        }
+
+        private sealed class StatusRecord
+        {
+            public short Id { get; set; }
+            public string Name { get; set; } = string.Empty;
+            public string Description { get; set; } = string.Empty;
         }
     }
 }
