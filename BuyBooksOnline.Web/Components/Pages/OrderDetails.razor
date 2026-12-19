@@ -156,9 +156,7 @@ else
                         </strong>
 
                         <small class="text-muted">
-                            @status.ChangedAt
-                                .ToLocalTime()
-                                .ToString("g")
+                            @(status.ChangedAt.ToLocalTime().ToString("g"))
                         </small>
                     </div>
 
